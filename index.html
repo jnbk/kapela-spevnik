@@ -24,9 +24,9 @@
 
                         <div class="transpose-controls">
                             <span class="toolbar-label">Posun:</span>
-                            <button id="transposeDownBtn" class="btn btn-icon" title="Znížiť o poltón">-1</button>
+                            <button id="transposeDownBtn" class="btn btn-icon" title="Znížiť o poltón (uloží sa pre kapelu)">-1</button>
                             <span id="transposeValue">0</span>
-                            <button id="transposeUpBtn" class="btn btn-icon" title="Zvýšiť o poltón">+1</button>
+                            <button id="transposeUpBtn" class="btn btn-icon" title="Zvýšiť o poltón (uloží sa pre kapelu)">+1</button>
                         </div>
 
                         <div class="notation-controls">
@@ -48,7 +48,7 @@
                 </div>
             </div>
 
-            <!-- KONCERTOVÁ NAVIGÁCIA PLAYLISTU (VIDITEĽNÁ AJ KEĎ JE HORNÁ LIŠTA ZBALENÁ) -->
+            <!-- KONCERTOVÁ NAVIGÁCIA PLAYLISTU -->
             <div id="playlistNavBar" class="playlist-nav-bar" style="display: none;">
                 <button id="prevSongBtn" class="btn btn-primary">← Späť</button>
                 <div class="playlist-nav-info">
@@ -76,13 +76,11 @@
                     <button id="closeSidebarBtn" class="btn btn-icon mobile-only">✕</button>
                 </div>
 
-                <!-- PREPÍNANIE MEDZI VŠETKÝMI PIESŇAMI A PLAYLISTMI -->
                 <div class="mode-tabs">
                     <button id="tabAllSongsBtn" class="tab-btn active">Všetky piesne</button>
                     <button id="tabPlaylistsBtn" class="tab-btn">Playlisty</button>
                 </div>
 
-                <!-- SEKCIA PRE VŠETKY PIESNE -->
                 <div id="allSongsControls">
                     <button id="addNewSongBtn" class="btn btn-success full-width">+ Pridať novú pieseň</button>
                     <div class="search-box">
@@ -90,7 +88,6 @@
                     </div>
                 </div>
 
-                <!-- SEKCIA PRE PLAYLISTY -->
                 <div id="playlistsControls" style="display: none;">
                     <div class="playlist-select-row">
                         <select id="playlistSelect" class="playlist-select" title="Vyber playlist">
@@ -112,9 +109,7 @@
                 </div>
             </div>
             
-            <ul id="songList" class="song-list">
-                <!-- Sem sa dynamicky načítajú piesne alebo položky playlistu -->
-            </ul>
+            <ul id="songList" class="song-list"></ul>
         </aside>
     </div>
 
@@ -140,6 +135,10 @@
                     <div class="form-group form-group-small">
                         <label for="songCapoInput">Kapodaster</label>
                         <input type="number" id="songCapoInput" min="0" max="12" value="0" title="0 = bez kapa, 4 = 4. pražec">
+                    </div>
+                    <div class="form-group form-group-small">
+                        <label for="songTransposeInput">Posun</label>
+                        <input type="number" id="songTransposeInput" min="-11" max="11" value="0" title="Uložená transpozícia v poltónoch pre kapelu">
                     </div>
                 </div>
 
