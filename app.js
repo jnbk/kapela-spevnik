@@ -6,6 +6,7 @@ const DEFAULT_SONGS = [
         title: "Voda čo ma drží nad vodou",
         author: "Elán",
         capo: 2,
+        transpose: 0,
         content: "(Hmi)Keby bolo (G)niečo, čo sa (D)nedá pove(A)dať,\n(Hmi)keby bolo (G)niečo, čo sa (D)nedá vrátiť (A)späť.\n(G)Tak by som ti (A)povedal, že (D)ľúbim ťa tak (Hmi)veľmi,\n(G)ako voda, (A)čo ma drží (Hmi)nad vodou."
     },
     {
@@ -13,6 +14,7 @@ const DEFAULT_SONGS = [
         title: "Tři kříže",
         author: "Hop Trop",
         capo: 0,
+        transpose: 0,
         content: "(Dmi)Dávám sbohem (C)břehům prokla(Ami)tejm,\n(Dmi)který v drápech (C)má ďábel (Dmi)sám.\n(F)Bílou přídí (C)šalupa My (Ami)May\n(Dmi)míří k útesům, (C)který (Dmi)znám.\n\nRef:\n(F)Jen tři kříže z (C)bílýho kame(Ami)ní\n(Dmi)někdo do písku (C)posklá(Dmi)dal."
     }
 ];
@@ -34,6 +36,7 @@ let lastDeletedSong = null;
 let currentSongId = null;
 let currentFontSize = parseInt(localStorage.getItem("spevnik_font_size"), 10) || 18;
 let transposeSteps = 0;
+let transposeSaveTimer = null;
 let hideCapo = false;
 let isToolbarCollapsed = localStorage.getItem("spevnik_toolbar_collapsed") === "true";
 let chordNotation = localStorage.getItem("spevnik_notation") === "en" ? "en" : "sk";
@@ -73,6 +76,7 @@ const songIdInput = document.getElementById("songId");
 const songTitleInput = document.getElementById("songTitleInput");
 const songAuthorInput = document.getElementById("songAuthorInput");
 const songCapoInput = document.getElementById("songCapoInput");
+const songTransposeInput = document.getElementById("songTransposeInput");
 const songBodyInput = document.getElementById("songBodyInput");
 
 const addToPlaylistModalEl = document.getElementById("addToPlaylistModal");
@@ -115,6 +119,19 @@ function applyNotationButton() {
         notationToggleBtnEl.classList.add("btn-primary");
     }
     localStorage.setItem("spevnik_notation", chordNotation);
+}
+
+function normalizeTranspose(val) {
+    const num = parseInt(val, 10) || 0;
+    const mod = num % 12;
+    return mod === 0 ? 0 : mod;
+}
+
+function updateTransposeDisplay() {
+    const valEl = document.getElementById("transposeValue");
+    if (valEl) {
+        valEl.textContent = (transposeSteps > 0 ? "+" : "") + transposeSteps;
+    }
 }
 
 function normalizePlaylist(raw) {
@@ -250,6 +267,7 @@ function normalizeSong(raw) {
         title: String(raw.title || "").trim(),
         author: String(raw.author || "").trim(),
         capo: Math.max(0, Math.min(12, parseInt(raw.capo, 10) || 0)),
+        transpose: normalizeTranspose(raw.transpose),
         content: String(raw.content || "")
     };
 }
@@ -317,8 +335,10 @@ async function loadSongs() {
             updatePlaylistNavBar();
 
             if (currentSongId) {
-                const stillExists = songs.some(function (s) { return s.id === currentSongId; });
-                if (stillExists) {
+                const currentSong = songs.find(function (s) { return s.id === currentSongId; });
+                if (currentSong) {
+                    transposeSteps = currentSong.transpose || 0;
+                    updateTransposeDisplay();
                     selectSong(currentSongId);
                 } else {
                     resetViewer();
@@ -392,6 +412,24 @@ async function postToCloud(bodyObj) {
     }
 }
 
+function scheduleTransposeSave(song) {
+    if (!song) return;
+    song.transpose = transposeSteps;
+    saveLocalCache();
+    renderSongList();
+
+    if (transposeSaveTimer) {
+        clearTimeout(transposeSaveTimer);
+    }
+
+    transposeSaveTimer = setTimeout(function () {
+        postToCloud({
+            action: "update_transpose",
+            song: { id: song.id, transpose: song.transpose }
+        });
+    }, 600);
+}
+
 function updateStatus(text) {
     if (syncStatusEl) {
         syncStatusEl.textContent = text;
@@ -400,6 +438,8 @@ function updateStatus(text) {
 
 function resetViewer() {
     currentSongId = null;
+    transposeSteps = 0;
+    updateTransposeDisplay();
     if (songActionsEl) songActionsEl.style.display = "none";
     if (hideCapoBtnEl) hideCapoBtnEl.style.display = "none";
     updatePlaylistNavBar();
@@ -414,6 +454,17 @@ function resetViewer() {
 
 function normalizeText(str) {
     return (str || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function buildSongMetaParts(song, prefix) {
+    const parts = [];
+    if (prefix) parts.push(prefix);
+    if (song.author) parts.push(song.author);
+    if (song.capo > 0) parts.push("Capo " + song.capo);
+    if (song.transpose !== 0) {
+        parts.push("Posun " + (song.transpose > 0 ? "+" : "") + song.transpose);
+    }
+    return parts;
 }
 
 function renderSongList() {
@@ -447,9 +498,7 @@ function renderSongList() {
     filteredSongsCache.forEach(function (song) {
         const li = document.createElement("li");
         li.className = "song-item" + (song.id === currentSongId ? " active" : "");
-        const metaParts = [];
-        if (song.author) metaParts.push(song.author);
-        if (song.capo > 0) metaParts.push("Capo " + song.capo);
+        const metaParts = buildSongMetaParts(song, null);
 
         li.innerHTML =
             '<div class="song-item-main">' +
@@ -499,9 +548,7 @@ function renderPlaylistItemsList() {
         handleSpan.textContent = "⋮⋮";
         handleSpan.title = "Potiahnutím zmeň poradie v playliste";
 
-        const metaParts = [(index + 1) + "."];
-        if (song.author) metaParts.push(song.author);
-        if (song.capo > 0) metaParts.push("Capo " + song.capo);
+        const metaParts = buildSongMetaParts(song, (index + 1) + ".");
 
         const mainDiv = document.createElement("div");
         mainDiv.className = "song-item-main";
@@ -635,10 +682,10 @@ async function removePlaylistSong(index) {
 }
 
 function openSongCleanly(songId) {
-    transposeSteps = 0;
+    const song = songs.find(function (s) { return s.id === songId; });
+    transposeSteps = song ? (song.transpose || 0) : 0;
     hideCapo = false;
-    const transposeValEl = document.getElementById("transposeValue");
-    if (transposeValEl) transposeValEl.textContent = "0";
+    updateTransposeDisplay();
     selectSong(songId);
     if (window.innerWidth <= 768 && songSidebarEl) {
         songSidebarEl.classList.remove("open");
@@ -677,12 +724,17 @@ function selectSong(id) {
         capoBadgeHtml = '<span class="capo-hidden-note">Bez kapa (posunuté o +' + song.capo + ")</span>";
     }
 
+    let transposeBadgeHtml = "";
+    if (transposeSteps !== 0) {
+        transposeBadgeHtml = '<span class="capo-hidden-note">Posun: ' + (transposeSteps > 0 ? "+" : "") + transposeSteps + "</span>";
+    }
+
     const authorLine = song.author ? '<span class="song-author">' + escapeHtml(song.author) + "</span>" : "";
 
     songContentAreaEl.innerHTML =
         '<div class="song-header">' +
         '<h1 class="song-title">' + escapeHtml(song.title) + "</h1>" +
-        '<div class="song-meta-row">' + authorLine + capoBadgeHtml + "</div>" +
+        '<div class="song-meta-row">' + authorLine + capoBadgeHtml + transposeBadgeHtml + "</div>" +
         "</div>" +
         '<div class="lyrics-container" id="lyricsContainer">' + parsedHtml + "</div>";
 }
@@ -787,6 +839,7 @@ function openEditorModal(song) {
         if (songTitleInput) songTitleInput.value = song.title;
         if (songAuthorInput) songAuthorInput.value = song.author;
         if (songCapoInput) songCapoInput.value = song.capo || 0;
+        if (songTransposeInput) songTransposeInput.value = song.transpose || 0;
         if (songBodyInput) songBodyInput.value = song.content;
     } else {
         if (modalTitleEl) modalTitleEl.textContent = "Pridať novú pieseň";
@@ -794,6 +847,7 @@ function openEditorModal(song) {
         if (songTitleInput) songTitleInput.value = "";
         if (songAuthorInput) songAuthorInput.value = "";
         if (songCapoInput) songCapoInput.value = 0;
+        if (songTransposeInput) songTransposeInput.value = 0;
         if (songBodyInput) songBodyInput.value = "";
     }
 
@@ -813,6 +867,7 @@ async function handleSaveSong(e) {
     const title = songTitleInput ? songTitleInput.value.trim() : "";
     const author = songAuthorInput ? songAuthorInput.value.trim() : "";
     const capo = songCapoInput ? Math.max(0, Math.min(12, parseInt(songCapoInput.value, 10) || 0)) : 0;
+    const transpose = songTransposeInput ? normalizeTranspose(songTransposeInput.value) : 0;
     const content = songBodyInput ? songBodyInput.value : "";
 
     if (!title || !content.trim()) return;
@@ -827,7 +882,16 @@ async function handleSaveSong(e) {
         if (id) {
             const index = songs.findIndex(function (s) { return s.id === id; });
             if (index !== -1) {
-                songs[index] = { id: id, title: title, author: author, capo: capo, content: content };
+                songs[index] = {
+                    id: id,
+                    title: title,
+                    author: author,
+                    capo: capo,
+                    transpose: transpose,
+                    content: content
+                };
+                transposeSteps = transpose;
+                updateTransposeDisplay();
                 closeEditorModal();
                 selectSong(id);
                 const ok = await postToCloud({ action: "update_song", song: songs[index] });
@@ -839,9 +903,12 @@ async function handleSaveSong(e) {
                 title: title,
                 author: author,
                 capo: capo,
+                transpose: transpose,
                 content: content
             };
             songs.push(newSong);
+            transposeSteps = transpose;
+            updateTransposeDisplay();
             closeEditorModal();
             selectSong(newSong.id);
             const ok = await postToCloud({ action: "create_song", song: newSong });
@@ -874,6 +941,8 @@ async function handleDeleteSong() {
             const restored = Object.assign({}, lastDeletedSong);
             lastDeletedSong = null;
             songs.push(restored);
+            transposeSteps = restored.transpose || 0;
+            updateTransposeDisplay();
             selectSong(restored.id);
             await postToCloud({ action: "create_song", song: restored });
             showBanner('Pieseň "' + restored.title + '" bola obnovená.', "info");
@@ -1074,20 +1143,26 @@ function setupEventListeners() {
     const transposeUpBtn = document.getElementById("transposeUpBtn");
     if (transposeUpBtn) {
         transposeUpBtn.addEventListener("click", function () {
-            transposeSteps++;
-            const valEl = document.getElementById("transposeValue");
-            if (valEl) valEl.textContent = (transposeSteps > 0 ? "+" : "") + transposeSteps;
-            if (currentSongId) selectSong(currentSongId);
+            transposeSteps = normalizeTranspose(transposeSteps + 1);
+            updateTransposeDisplay();
+            if (currentSongId) {
+                const song = songs.find(function (s) { return s.id === currentSongId; });
+                selectSong(currentSongId);
+                scheduleTransposeSave(song);
+            }
         });
     }
 
     const transposeDownBtn = document.getElementById("transposeDownBtn");
     if (transposeDownBtn) {
         transposeDownBtn.addEventListener("click", function () {
-            transposeSteps--;
-            const valEl = document.getElementById("transposeValue");
-            if (valEl) valEl.textContent = (transposeSteps > 0 ? "+" : "") + transposeSteps;
-            if (currentSongId) selectSong(currentSongId);
+            transposeSteps = normalizeTranspose(transposeSteps - 1);
+            updateTransposeDisplay();
+            if (currentSongId) {
+                const song = songs.find(function (s) { return s.id === currentSongId; });
+                selectSong(currentSongId);
+                scheduleTransposeSave(song);
+            }
         });
     }
 
